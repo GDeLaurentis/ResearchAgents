@@ -12,9 +12,15 @@ __pycache__/
 .env
 .env.*
 
-# Agent working data
-agents/*/scratch/*
-!agents/*/scratch/.gitkeep
+# Agent working data.
+agents/*/scratch/**
+
+## Keep the standard workspace structure visible in Git.
+!agents/*/scratch/*/
+!agents/*/scratch/*/.gitkeep
+
+## Curated examples are tracked.
+!agents/*/scratch/examples/**
 
 # Private/generated runtime state: defence in depth
 OPENAI_API_KEY

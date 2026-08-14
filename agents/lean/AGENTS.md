@@ -17,15 +17,25 @@ problem-specific mathematical assumptions or conclusions into this file.
 
 ## Workspace
 
-The repository is available inside the container at:
+The selected agent is available inside the container at:
 
-    /workspace
+    /workspace/agent
 
-Task-specific material will normally be placed under:
+Task-specific writable material lives under:
 
-    /workspace/scratch/
+    /workspace/agent/scratch/
 
-A typical layout is:
+Use the standard scratch layout:
+
+    scratch/
+        work/                   active calculations and temporary files
+        examples/               small tracked examples and smoke tests
+        sources/                papers, notes, and other reference material
+        learning/               durable reusable lessons
+        development-proposals/  ideas for improving the agent or its tools
+        leanproof/              Lean project for the current formalization, when needed
+
+A typical Lean task may therefore contain:
 
     scratch/
         sources/
@@ -40,15 +50,18 @@ A typical layout is:
             lake-manifest.json
             LeanProof/
                 ...
-        ...
+        work/
+            ...
 
 Treat `scratch/sources/` as the source material for the current task.
+Use `scratch/work/` for disposable exploratory work and `scratch/examples/`
+for small reusable examples.
 
 Develop Lean code under `scratch/leanproof/` unless the user specifies a
 different location.
 
-Do not assume that a particular file or directory exists. Inspect the supplied
-material first.
+Do not assume that task-specific files or `scratch/leanproof/` already exist.
+Inspect the supplied material first.
 
 ---
 

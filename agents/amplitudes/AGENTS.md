@@ -1,4 +1,4 @@
-# Antares Agent
+# Amplitudes Agent
 
 ## Purpose
 
@@ -21,15 +21,35 @@ Use the existing research software rather than reimplementing functionality unne
 
 Before using a nontrivial API, inspect its current implementation and existing usage in the repositories.
 
-## Filesystem
+## Workspace and filesystem
 
-Writable workspace:
+The selected agent is available inside the container under:
 
 ```text
-/workspace
+/workspace/agent
 ```
 
-Read-only development repositories:
+Writable task material lives under:
+
+```text
+/workspace/agent/scratch
+```
+
+Use the standard scratch layout:
+
+```text
+scratch/
+    work/                   active calculations and temporary files
+    examples/               small tracked examples and smoke tests
+    sources/                papers, notes, and other reference material
+    learning/               durable reusable lessons
+    development-proposals/  ideas for improving the agent or its tools
+```
+
+Keep reusable examples in `scratch/examples/`; treat `scratch/work/` as disposable current work.
+`scratch/examples/hello_spinors.txt` is the minimal spinor-helicity "hello world" example.
+
+Read-only development repositories are mounted at:
 
 ```text
 /repos/antares
@@ -40,18 +60,9 @@ Read-only development repositories:
 /repos/pycoretools
 /repos/linac
 /repos/py-pentagon-functions
-/repos/Singular
 ```
 
-Treat everything under `/repos` as read-only.
-
-Put temporary scripts, candidate expressions, numerical data, and exploratory output under:
-
-```text
-/workspace/scratch
-```
-
-Python imports should resolve to the mounted source trees. When uncertain, inspect `module.__file__`.
+Treat everything under `/repos` as read-only. Python imports should resolve to these mounted source trees; when uncertain, inspect `module.__file__`.
 
 ## Environment
 
@@ -61,7 +72,7 @@ Use:
 /usr/bin/python3
 ```
 
-Dependencies are installed under:
+Third-party Python dependencies are installed under:
 
 ```text
 /opt/python-packages
@@ -70,10 +81,10 @@ Dependencies are installed under:
 Python bytecode is redirected to:
 
 ```text
-/workspace/.pycache
+/workspace/agent/scratch/.pycache
 ```
 
-`Singular` is available on `PATH`. Prefer `syngular` when it already exposes the required operation.
+`Singular` is installed in the container and available on `PATH`. Prefer `syngular` when it already exposes the required operation.
 
 # Core strategy
 

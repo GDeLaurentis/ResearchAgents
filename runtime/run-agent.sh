@@ -170,7 +170,11 @@ if [ -n "$API_PROFILE" ] &&
     exit 2
 fi
 
-mkdir -p "$AGENT_DIR/scratch"
+mkdir -p \
+    "$AGENT_DIR/scratch/work" \
+    "$AGENT_DIR/scratch/sources" \
+    "$AGENT_DIR/scratch/learning" \
+    "$AGENT_DIR/scratch/development-proposals"
 
 REPORT="$REPO_ROOT/accounting/report.py"
 LEDGER="$REPO_ROOT/accounting/ledger.py"
