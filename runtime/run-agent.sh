@@ -275,7 +275,7 @@ if ((RUN_SETUP)); then
         exit 2
     fi
 
-    "${COMPOSE[@]}" run --rm codex         bash /workspace/agent/setup.sh
+    "${COMPOSE[@]}" run --rm codex         bash /workspace/setup.sh
     exit $?
 fi
 

@@ -19,11 +19,11 @@ problem-specific mathematical assumptions or conclusions into this file.
 
 The selected agent is available inside the container at:
 
-    /workspace/agent
+    /workspace
 
 Task-specific writable material lives under:
 
-    /workspace/agent/scratch/
+    /workspace/scratch/
 
 Use the standard scratch layout:
 

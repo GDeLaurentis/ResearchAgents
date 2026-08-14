@@ -26,13 +26,13 @@ Before using a nontrivial API, inspect its current implementation and existing u
 The selected agent is available inside the container under:
 
 ```text
-/workspace/agent
+/workspace
 ```
 
 Writable task material lives under:
 
 ```text
-/workspace/agent/scratch
+/workspace/scratch
 ```
 
 Use the standard scratch layout:
@@ -81,7 +81,7 @@ Third-party Python dependencies are installed under:
 Python bytecode is redirected to:
 
 ```text
-/workspace/agent/scratch/.pycache
+/workspace/scratch/.pycache
 ```
 
 `Singular` is installed in the container and available on `PATH`. Prefer `syngular` when it already exposes the required operation.
