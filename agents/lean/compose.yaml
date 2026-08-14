@@ -1,0 +1,12 @@
+services:
+  codex:
+    volumes:
+      - elan-home:/root/.elan
+
+  codex-api:
+    volumes:
+      - elan-home:/root/.elan
+
+volumes:
+  elan-home:
+    name: research-agents-${RESEARCH_AGENT}-elan-home

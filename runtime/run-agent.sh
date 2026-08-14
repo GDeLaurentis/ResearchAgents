@@ -1,0 +1,372 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+    cat <<'USAGE'
+Usage:
+  ./runtime/run-agent.sh <agent> [options] [codex arguments...]
+
+Options:
+  --api                 Use the default API profile.
+  --api-profile NAME    Use API profile NAME (implies --api).
+  --gpu                 Add the agent's compose.gpu.yaml configuration.
+  --build               Rebuild the image before starting.
+  --build-only          Build the image and exit.
+  --setup               Run the agent's optional setup.sh and exit.
+  --shell               Open a shell in the agent environment.
+  --config              Print the resolved Docker Compose configuration and exit.
+  -h, --help            Show this help.
+
+Examples:
+  ./runtime/run-agent.sh lean
+  ./runtime/run-agent.sh lean --api
+  ./runtime/run-agent.sh lean --api-profile CERN
+  ./runtime/run-agent.sh amplitudes --api
+  ./runtime/run-agent.sh amplitudes --api-profile personal
+  ./runtime/run-agent.sh amplitudes --api --gpu
+USAGE
+}
+
+if (($# == 0)); then
+    usage
+    exit 2
+fi
+
+if [[ "$1" == "-h" || "$1" == "--help" ]]; then
+    usage
+    exit 0
+fi
+
+AGENT="$1"
+shift
+
+if [[ ! "$AGENT" =~ ^[a-z0-9][a-z0-9._-]*$ ]]; then
+    echo "Invalid agent name: $AGENT" >&2
+    echo "Agent directory names must use lowercase letters, digits, '.', '_' or '-'." >&2
+    exit 2
+fi
+
+USE_API=0
+USE_GPU=0
+DO_BUILD=0
+BUILD_ONLY=0
+RUN_SETUP=0
+OPEN_SHELL=0
+SHOW_CONFIG=0
+CLI_API_PROFILE=""
+CODEX_ARGS=()
+
+while (($#)); do
+    case "$1" in
+        --api)
+            USE_API=1
+            ;;
+
+        --api-profile)
+            if (($# < 2)); then
+                echo "--api-profile requires a profile name." >&2
+                exit 2
+            fi
+            CLI_API_PROFILE="$2"
+            USE_API=1
+            shift
+            ;;
+
+        --api-profile=*)
+            CLI_API_PROFILE="${1#*=}"
+            if [ -z "$CLI_API_PROFILE" ]; then
+                echo "--api-profile requires a profile name." >&2
+                exit 2
+            fi
+            USE_API=1
+            ;;
+
+        --gpu)
+            USE_GPU=1
+            ;;
+
+        --build)
+            DO_BUILD=1
+            ;;
+
+        --build-only)
+            BUILD_ONLY=1
+            ;;
+
+        --setup)
+            RUN_SETUP=1
+            ;;
+
+        --shell)
+            OPEN_SHELL=1
+            ;;
+
+        --config)
+            SHOW_CONFIG=1
+            ;;
+
+        -h|--help)
+            usage
+            exit 0
+            ;;
+
+        --)
+            shift
+            CODEX_ARGS+=("$@")
+            break
+            ;;
+
+        *)
+            CODEX_ARGS+=("$1")
+            ;;
+    esac
+
+    shift
+done
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
+AGENT_DIR="$REPO_ROOT/agents/$AGENT"
+
+if [ ! -d "$AGENT_DIR" ]; then
+    echo "Unknown agent: $AGENT" >&2
+    echo >&2
+    echo "Available agents:" >&2
+    find "$REPO_ROOT/agents" -mindepth 1 -maxdepth 1 -type d \
+        -printf '  %f\n' | sort >&2
+    exit 2
+fi
+
+for required in AGENTS.md .codex/config.toml env.sh image-setup.sh; do
+    if [ ! -f "$AGENT_DIR/$required" ]; then
+        echo "Agent '$AGENT' is missing: $required" >&2
+        exit 1
+    fi
+done
+
+PRIVATE_ROOT="${RESEARCH_AGENTS_PRIVATE_ROOT:-$HOME/ResearchAgents-private}"
+PROGRAMS_ROOT="${PROGRAMS_ROOT:-$HOME/Programs}"
+PRIVATE_CONFIG="$PRIVATE_ROOT/config.env"
+
+# Capture the environment override before loading the private default.
+ENV_API_PROFILE="${RESEARCH_AGENTS_API_PROFILE:-}"
+DEFAULT_API_PROFILE=""
+
+if [ -f "$PRIVATE_CONFIG" ]; then
+    source "$PRIVATE_CONFIG"
+fi
+
+if [ -n "$CLI_API_PROFILE" ]; then
+    API_PROFILE="$CLI_API_PROFILE"
+elif [ -n "$ENV_API_PROFILE" ]; then
+    API_PROFILE="$ENV_API_PROFILE"
+else
+    API_PROFILE="${DEFAULT_API_PROFILE:-}"
+fi
+
+if [ -n "$API_PROFILE" ] &&
+   [[ ! "$API_PROFILE" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+    echo "Invalid API profile name: $API_PROFILE" >&2
+    exit 2
+fi
+
+mkdir -p "$AGENT_DIR/scratch"
+
+REPORT="$REPO_ROOT/accounting/report.py"
+LEDGER="$REPO_ROOT/accounting/ledger.py"
+
+# Harmless placeholders for non-API Compose operations. They ensure that
+# Plus users do not need to configure an API account at all.
+API_KEY_FILE="/dev/null"
+API_DUMP_DIR="$PRIVATE_ROOT/.unused-api-dumps/$AGENT"
+LEDGER_PATH=""
+
+if ((USE_API)); then
+    if [ -z "$API_PROFILE" ]; then
+        echo "No API profile selected." >&2
+        echo >&2
+        echo "Either use:" >&2
+        echo "  --api-profile NAME" >&2
+        echo "or set DEFAULT_API_PROFILE in:" >&2
+        echo "  $PRIVATE_CONFIG" >&2
+        exit 2
+    fi
+
+    API_PROFILE_ROOT="$PRIVATE_ROOT/api/$API_PROFILE"
+    API_KEY_FILE="$API_PROFILE_ROOT/OPENAI_API_KEY"
+    API_DUMP_DIR="$API_PROFILE_ROOT/dumps/$AGENT"
+    LEDGER_PATH="$API_PROFILE_ROOT/ledger.json"
+
+    if [ ! -d "$API_PROFILE_ROOT" ]; then
+        echo "API profile does not exist: $API_PROFILE" >&2
+        exit 2
+    fi
+fi
+
+export RESEARCH_AGENT="$AGENT"
+export REPO_ROOT
+export PRIVATE_ROOT
+export PROGRAMS_ROOT
+export API_KEY_FILE
+export API_DUMP_DIR
+
+# Use the user's normal primary group even if this shell was entered
+# through `newgrp docker`.
+export HOST_GID
+HOST_GID="$(id -g "$USER")"
+
+if ((USE_API)); then
+    # API profiles get distinct Compose projects, and therefore distinct
+    # Codex API state and proxy containers.
+    PROFILE_SLUG="$(
+        printf '%s' "$API_PROFILE" |
+        tr '[:upper:]' '[:lower:]' |
+        sed 's/[^a-z0-9_-]/-/g'
+    )"
+    PROJECT_NAME="research-agents-$AGENT-api-$PROFILE_SLUG"
+else
+    PROJECT_NAME="research-agents-$AGENT"
+fi
+
+COMPOSE=(
+    docker compose
+    -p "$PROJECT_NAME"
+    -f "$REPO_ROOT/runtime/compose.yaml"
+)
+
+if [ -f "$AGENT_DIR/compose.yaml" ]; then
+    COMPOSE+=(-f "$AGENT_DIR/compose.yaml")
+fi
+
+if ((USE_GPU)); then
+    GPU_COMPOSE="$AGENT_DIR/compose.gpu.yaml"
+
+    if [ ! -f "$GPU_COMPOSE" ]; then
+        echo "Agent '$AGENT' does not currently provide GPU configuration." >&2
+        exit 2
+    fi
+
+    COMPOSE+=(-f "$GPU_COMPOSE")
+fi
+
+if ((SHOW_CONFIG)); then
+    "${COMPOSE[@]}" config
+    exit 0
+fi
+
+if ((DO_BUILD || BUILD_ONLY)); then
+    # All services for an agent use the same image, so building codex is enough.
+    "${COMPOSE[@]}" build codex
+fi
+
+if ((BUILD_ONLY)); then
+    exit 0
+fi
+
+if ((RUN_SETUP)); then
+    SETUP_SCRIPT="$AGENT_DIR/setup.sh"
+
+    if [ ! -f "$SETUP_SCRIPT" ]; then
+        echo "Agent '$AGENT' does not provide setup.sh." >&2
+        exit 2
+    fi
+
+    "${COMPOSE[@]}" run --rm codex         bash /workspace/agent/setup.sh
+    exit $?
+fi
+
+if ((OPEN_SHELL)); then
+    "${COMPOSE[@]}" run --rm codex bash
+    exit $?
+fi
+
+if ((USE_API)); then
+    if [ ! -s "$API_KEY_FILE" ]; then
+        echo "API key is missing or empty:" >&2
+        echo "  $API_KEY_FILE" >&2
+        exit 1
+    fi
+
+    if [ ! -f "$REPORT" ] || [ ! -f "$LEDGER" ]; then
+        echo "API accounting tools are missing from $REPO_ROOT/accounting" >&2
+        exit 1
+    fi
+
+    mkdir -p "$API_DUMP_DIR"
+    chmod 700 "$API_DUMP_DIR"
+
+    before="$(mktemp)"
+    after="$(mktemp)"
+
+    cleanup() {
+        rm -f "$before" "$after"
+
+        # Ensure the proxy does not remain alive between invocations.
+        # This also guarantees that a changed key file is picked up next time.
+        "${COMPOSE[@]}" rm -sf api-proxy >/dev/null 2>&1 || true
+    }
+    trap cleanup EXIT
+
+    find "$API_DUMP_DIR" -maxdepth 1 -type f -name '*-response.json' \
+        -printf '%f\n' | sort > "$before"
+
+    # Always perform accounting even if Codex exits nonzero.
+    set +e
+
+    "${COMPOSE[@]}" run --rm codex-api \
+        codex --dangerously-bypass-approvals-and-sandbox \
+        -c "model_providers.openai-proxy={ name = 'OpenAI Proxy', base_url = 'http://127.0.0.1:60001/v1', wire_api = 'responses' }" \
+        -c 'model_provider="openai-proxy"' \
+        "${CODEX_ARGS[@]}"
+
+    codex_status=$?
+
+    set -e
+
+    find "$API_DUMP_DIR" -maxdepth 1 -type f -name '*-response.json' \
+        -printf '%f\n' | sort > "$after"
+
+    mapfile -t new_files < <(comm -13 "$before" "$after")
+
+    echo
+    echo "============================================================"
+    echo "API USAGE FOR THIS RUN"
+    echo "Agent:       $AGENT"
+    echo "API profile: $API_PROFILE"
+    echo "============================================================"
+
+    accounting_status=0
+
+    if ((${#new_files[@]} == 0)); then
+        echo "No Responses API model calls were recorded."
+    else
+        paths=()
+
+        for file in "${new_files[@]}"; do
+            paths+=("$API_DUMP_DIR/$file")
+        done
+
+        python3 "$REPORT" "${paths[@]}" || accounting_status=$?
+
+        echo
+        echo "CUMULATIVE TRACKING"
+
+        python3 "$LEDGER" \
+            --ledger "$LEDGER_PATH" \
+            --agent "$AGENT" \
+            "${paths[@]}" \
+            || accounting_status=$?
+    fi
+
+    echo "============================================================"
+
+    if ((codex_status != 0)); then
+        exit "$codex_status"
+    fi
+
+    exit "$accounting_status"
+fi
+
+"${COMPOSE[@]}" run --rm codex \
+    codex --dangerously-bypass-approvals-and-sandbox \
+    "${CODEX_ARGS[@]}"

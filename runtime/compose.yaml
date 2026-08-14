@@ -1,0 +1,106 @@
+services:
+  # Normal Codex service, authenticated through ChatGPT/Plus.
+  codex:
+    image: research-agents-${RESEARCH_AGENT}
+
+    build:
+      context: ..
+      dockerfile: runtime/Dockerfile
+      args:
+        AGENT: ${RESEARCH_AGENT}
+
+    working_dir: /workspace/agent/scratch
+    entrypoint: ["/runtime/local-env.sh"]
+    stdin_open: true
+    tty: true
+
+    user: "0:${HOST_GID:-1000}"
+
+    volumes:
+      # Only the selected agent is visible inside the container.
+      - ${REPO_ROOT}/agents/${RESEARCH_AGENT}:/workspace/agent:ro
+      - ${REPO_ROOT}/agents/${RESEARCH_AGENT}/scratch:/workspace/agent/scratch:rw
+
+      # Shared runtime entrypoint.
+      - ${REPO_ROOT}/runtime/local-env.sh:/runtime/local-env.sh:ro
+
+      # Plus login/session state.
+      - codex-plus:/root/.codex
+
+    environment:
+      RESEARCH_AGENT: ${RESEARCH_AGENT}
+      PYTHONUNBUFFERED: "1"
+
+
+  # Holds the API key and forwards Responses API traffic.
+  # No Codex agent runs in this container.
+  api-proxy:
+    image: research-agents-${RESEARCH_AGENT}
+
+    build:
+      context: ..
+      dockerfile: runtime/Dockerfile
+      args:
+        AGENT: ${RESEARCH_AGENT}
+
+    entrypoint: ["/bin/bash", "-lc"]
+    command:
+      - |
+        cat /run/secrets/openai_api_key |
+        exec codex-responses-api-proxy \
+          --port 60001 \
+          --dump-dir /api-usage/dumps
+
+    secrets:
+      - openai_api_key
+
+    volumes:
+      - ${API_DUMP_DIR}:/api-usage/dumps:rw
+
+
+  # API-billed Codex service.
+  #
+  # It shares the proxy's network namespace but not its filesystem,
+  # so it can reach the proxy without being able to read the API-key secret.
+  codex-api:
+    image: research-agents-${RESEARCH_AGENT}
+
+    build:
+      context: ..
+      dockerfile: runtime/Dockerfile
+      args:
+        AGENT: ${RESEARCH_AGENT}
+
+    working_dir: /workspace/agent/scratch
+    entrypoint: ["/runtime/local-env.sh"]
+    stdin_open: true
+    tty: true
+
+    user: "0:${HOST_GID:-1000}"
+
+    depends_on:
+      - api-proxy
+
+    network_mode: "service:api-proxy"
+
+    volumes:
+      - ${REPO_ROOT}/agents/${RESEARCH_AGENT}:/workspace/agent:ro
+      - ${REPO_ROOT}/agents/${RESEARCH_AGENT}/scratch:/workspace/agent/scratch:rw
+      - ${REPO_ROOT}/runtime/local-env.sh:/runtime/local-env.sh:ro
+
+      # Deliberately separate from the Plus Codex state.
+      - codex-api:/root/.codex
+
+    environment:
+      RESEARCH_AGENT: ${RESEARCH_AGENT}
+      PYTHONUNBUFFERED: "1"
+
+
+volumes:
+  codex-plus:
+  codex-api:
+
+
+secrets:
+  openai_api_key:
+    file: ${API_KEY_FILE}

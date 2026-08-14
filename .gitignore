@@ -1,0 +1,30 @@
+# Editor / OS temporary files
+*~
+\#*\#
+.DS_Store
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local environments
+.env
+.env.*
+
+# Agent working data
+agents/*/scratch/*
+!agents/*/scratch/.gitkeep
+
+# Private/generated runtime state: defence in depth
+OPENAI_API_KEY
+**/ledger.json
+**/dumps/
+**/sessions/
+*.sqlite
+*.sqlite3
+
+# Lean build products if they ever appear in this repository tree
+.lake/
+*.olean
+*.ilean

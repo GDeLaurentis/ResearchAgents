@@ -1,0 +1,28 @@
+services:
+  codex:
+    volumes:
+      - ${PROGRAMS_ROOT}/antares-dev:/repos/antares:ro
+      - ${PROGRAMS_ROOT}/antares-results-dev:/repos/antares-results:ro
+      - ${PROGRAMS_ROOT}/linac-dev:/repos/linac:ro
+      - ${PROGRAMS_ROOT}/py-pentagon-functions:/repos/py-pentagon-functions:ro
+      - ${PROGRAMS_ROOT}/lips-dev:/repos/lips:ro
+      - ${PROGRAMS_ROOT}/syngular:/repos/syngular:ro
+      - ${PROGRAMS_ROOT}/pyadic:/repos/pyadic:ro
+      - ${PROGRAMS_ROOT}/pycoretools:/repos/pycoretools:ro
+      - python-packages:/opt/python-packages
+
+  codex-api:
+    volumes:
+      - ${PROGRAMS_ROOT}/antares-dev:/repos/antares:ro
+      - ${PROGRAMS_ROOT}/antares-results-dev:/repos/antares-results:ro
+      - ${PROGRAMS_ROOT}/linac-dev:/repos/linac:ro
+      - ${PROGRAMS_ROOT}/py-pentagon-functions:/repos/py-pentagon-functions:ro
+      - ${PROGRAMS_ROOT}/lips-dev:/repos/lips:ro
+      - ${PROGRAMS_ROOT}/syngular:/repos/syngular:ro
+      - ${PROGRAMS_ROOT}/pyadic:/repos/pyadic:ro
+      - ${PROGRAMS_ROOT}/pycoretools:/repos/pycoretools:ro
+      - python-packages:/opt/python-packages
+
+volumes:
+  python-packages:
+    name: research-agents-${RESEARCH_AGENT}-python-packages
