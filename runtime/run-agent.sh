@@ -144,6 +144,40 @@ for required in AGENTS.md .codex/config.toml env.sh image-setup.sh; do
     fi
 done
 
+# Agent model defaults live beside the agent in version control. Inject them
+# as Codex CLI overrides so they apply independently of project trust.
+AGENT_CODEX_CONFIG="$AGENT_DIR/.codex/config.toml"
+
+read_toml_string() {
+    local key="$1"
+    local file="$2"
+    local value
+
+    value="$(
+        sed -nE \
+            "s/^[[:space:]]*${key}[[:space:]]*=[[:space:]]*\"([^\"]+)\"[[:space:]]*(#.*)?$/\1/p" \
+            "$file" |
+        head -n 1
+    )"
+
+    if [ -z "$value" ] || [[ ! "$value" =~ ^[A-Za-z0-9._-]+$ ]]; then
+        echo "Invalid or missing '$key' in agent Codex config: $file" >&2
+        exit 1
+    fi
+
+    printf '%s\n' "$value"
+}
+
+CODEX_MODEL="$(read_toml_string model "$AGENT_CODEX_CONFIG")"
+CODEX_REASONING_EFFORT="$(
+    read_toml_string model_reasoning_effort "$AGENT_CODEX_CONFIG"
+)"
+
+AGENT_CODEX_ARGS=(
+    -c "model=\"$CODEX_MODEL\""
+    -c "model_reasoning_effort=\"$CODEX_REASONING_EFFORT\""
+)
+
 PRIVATE_ROOT="${RESEARCH_AGENTS_PRIVATE_ROOT:-$HOME/ResearchAgents-private}"
 PROGRAMS_ROOT="${PROGRAMS_ROOT:-$HOME/Programs}"
 PRIVATE_CONFIG="$PRIVATE_ROOT/config.env"
@@ -319,6 +353,7 @@ if ((USE_API)); then
 
     "${COMPOSE[@]}" run --rm codex-api \
         codex --dangerously-bypass-approvals-and-sandbox \
+        "${AGENT_CODEX_ARGS[@]}" \
         -c "model_providers.openai-proxy={ name = 'OpenAI Proxy', base_url = 'http://127.0.0.1:60001/v1', wire_api = 'responses' }" \
         -c 'model_provider="openai-proxy"' \
         "${CODEX_ARGS[@]}"
@@ -373,4 +408,5 @@ fi
 
 "${COMPOSE[@]}" run --rm codex \
     codex --dangerously-bypass-approvals-and-sandbox \
+    "${AGENT_CODEX_ARGS[@]}" \
     "${CODEX_ARGS[@]}"
