@@ -1,0 +1,22 @@
+services:
+  codex:
+    image: research-agents-${RESEARCH_AGENT}-gpu
+    build:
+      args:
+        BASE_IMAGE: nvidia/cuda:12.2.0-devel-ubuntu22.04
+    gpus: all
+    volumes:
+      - python-packages-gpu:/opt/python-packages
+
+  codex-api:
+    image: research-agents-${RESEARCH_AGENT}-gpu
+    build:
+      args:
+        BASE_IMAGE: nvidia/cuda:12.2.0-devel-ubuntu22.04
+    gpus: all
+    volumes:
+      - python-packages-gpu:/opt/python-packages
+
+volumes:
+  python-packages-gpu:
+    name: research-agents-${RESEARCH_AGENT}-gpu-python-packages

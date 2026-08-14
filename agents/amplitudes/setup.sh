@@ -17,14 +17,18 @@ do
     cp -a "/repos/$repo" "$tmpdir/$repo"
 done
 
-python3 -m pip install \
-    --upgrade \
-    --target /opt/python-packages \
+if command -v nvcc >/dev/null 2>&1; then
+    LINAC_PACKAGE="$tmpdir/linac[full]"
+else
+    LINAC_PACKAGE="$tmpdir/linac"
+fi
+
+python3 -m pip install --upgrade --target /opt/python-packages \
     "$tmpdir/pycoretools" \
     "$tmpdir/pyadic" \
     "$tmpdir/syngular" \
     "$tmpdir/lips" \
     "$tmpdir/py-pentagon-functions" \
-    "$tmpdir/linac" \
+    "$LINAC_PACKAGE" \
     "$tmpdir/antares" \
     "$tmpdir/antares-results"
