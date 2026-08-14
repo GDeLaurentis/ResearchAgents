@@ -17,6 +17,12 @@ services:
     volumes:
       - python-packages-gpu:/opt/python-packages
 
+  api-proxy:
+    image: research-agents-${RESEARCH_AGENT}-gpu
+    build:
+      args:
+        BASE_IMAGE: nvidia/cuda:12.2.0-devel-ubuntu22.04
+
 volumes:
   python-packages-gpu:
     name: research-agents-${RESEARCH_AGENT}-gpu-python-packages
