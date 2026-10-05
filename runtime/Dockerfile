@@ -34,10 +34,11 @@ RUN arch="$(dpkg --print-architecture)" \
     && node --version \
     && npm --version
 
-# Common Codex runtime.
+# Common Codex / Claude runtime.
 RUN npm install -g \
     @openai/codex \
-    @openai/codex-responses-api-proxy
+    @openai/codex-responses-api-proxy \
+    @anthropic-ai/claude-code
 
 # Nothing above this point depends on the selected agent.
 ARG AGENT

@@ -4,11 +4,12 @@ set -euo pipefail
 usage() {
     cat <<'USAGE'
 Usage:
-  ./runtime/run-agent.sh <agent> [options] [codex arguments...]
+  ./runtime/run-agent.sh <agent> [options] [backend arguments...]
 
 Options:
   --api                 Use the default API profile.
   --api-profile NAME    Use API profile NAME (implies --api).
+  --claude              Use Claude Code instead of Codex.
   --gpu                 Add the agent's compose.gpu.yaml configuration.
   --build               Rebuild the image before starting.
   --build-only          Build the image and exit.
@@ -24,6 +25,7 @@ Examples:
   ./runtime/run-agent.sh amplitudes --api
   ./runtime/run-agent.sh amplitudes --api-profile personal
   ./runtime/run-agent.sh amplitudes --api --gpu
+  ./runtime/run-agent.sh regular-functions --claude
 USAGE
 }
 
@@ -47,6 +49,7 @@ if [[ ! "$AGENT" =~ ^[a-z0-9][a-z0-9._-]*$ ]]; then
 fi
 
 USE_API=0
+USE_CLAUDE=0
 USE_GPU=0
 DO_BUILD=0
 BUILD_ONLY=0
@@ -54,10 +57,14 @@ RUN_SETUP=0
 OPEN_SHELL=0
 SHOW_CONFIG=0
 CLI_API_PROFILE=""
-CODEX_ARGS=()
+BACKEND_ARGS=()
 
 while (($#)); do
     case "$1" in
+	--claude)
+            USE_CLAUDE=1
+            ;;
+
         --api)
             USE_API=1
             ;;
@@ -112,17 +119,22 @@ while (($#)); do
 
         --)
             shift
-            CODEX_ARGS+=("$@")
+            BACKEND_ARGS+=("$@")
             break
             ;;
 
         *)
-            CODEX_ARGS+=("$1")
+            BACKEND_ARGS+=("$1")
             ;;
     esac
 
     shift
 done
+
+if ((USE_CLAUDE && USE_API)); then
+    echo "--claude cannot be combined with --api or --api-profile." >&2
+    exit 2
+fi
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
@@ -137,46 +149,55 @@ if [ ! -d "$AGENT_DIR" ]; then
     exit 2
 fi
 
-for required in AGENTS.md .codex/config.toml env.sh image-setup.sh; do
+for required in AGENTS.md env.sh image-setup.sh; do
     if [ ! -f "$AGENT_DIR/$required" ]; then
         echo "Agent '$AGENT' is missing: $required" >&2
         exit 1
     fi
 done
 
-# Agent model defaults live beside the agent in version control. Inject them
-# as Codex CLI overrides so they apply independently of project trust.
-AGENT_CODEX_CONFIG="$AGENT_DIR/.codex/config.toml"
+AGENT_CODEX_ARGS=()
 
-read_toml_string() {
-    local key="$1"
-    local file="$2"
-    local value
+if ((!USE_CLAUDE)); then
+    AGENT_CODEX_CONFIG="$AGENT_DIR/.codex/config.toml"
 
-    value="$(
-        sed -nE \
-            "s/^[[:space:]]*${key}[[:space:]]*=[[:space:]]*\"([^\"]+)\"[[:space:]]*(#.*)?$/\1/p" \
-            "$file" |
-        head -n 1
-    )"
-
-    if [ -z "$value" ] || [[ ! "$value" =~ ^[A-Za-z0-9._-]+$ ]]; then
-        echo "Invalid or missing '$key' in agent Codex config: $file" >&2
+    if [ ! -f "$AGENT_CODEX_CONFIG" ]; then
+        echo "Agent '$AGENT' is missing: .codex/config.toml" >&2
         exit 1
     fi
 
-    printf '%s\n' "$value"
-}
+    # Agent model defaults live beside the agent in version control. Inject them
+    # as Codex CLI overrides so they apply independently of project trust.
+    read_toml_string() {
+        local key="$1"
+        local file="$2"
+        local value
 
-CODEX_MODEL="$(read_toml_string model "$AGENT_CODEX_CONFIG")"
-CODEX_REASONING_EFFORT="$(
-    read_toml_string model_reasoning_effort "$AGENT_CODEX_CONFIG"
-)"
+        value="$(
+            sed -nE \
+                "s/^[[:space:]]*${key}[[:space:]]*=[[:space:]]*\"([^\"]+)\"[[:space:]]*(#.*)?$/\1/p" \
+                "$file" |
+            head -n 1
+        )"
 
-AGENT_CODEX_ARGS=(
-    -c "model=\"$CODEX_MODEL\""
-    -c "model_reasoning_effort=\"$CODEX_REASONING_EFFORT\""
-)
+        if [ -z "$value" ] || [[ ! "$value" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "Invalid or missing '$key' in agent Codex config: $file" >&2
+            exit 1
+        fi
+
+        printf '%s\n' "$value"
+    }
+
+    CODEX_MODEL="$(read_toml_string model "$AGENT_CODEX_CONFIG")"
+    CODEX_REASONING_EFFORT="$(
+        read_toml_string model_reasoning_effort "$AGENT_CODEX_CONFIG"
+    )"
+
+    AGENT_CODEX_ARGS=(
+        -c "model=\"$CODEX_MODEL\""
+        -c "model_reasoning_effort=\"$CODEX_REASONING_EFFORT\""
+    )
+fi
 
 PRIVATE_ROOT="${RESEARCH_AGENTS_PRIVATE_ROOT:-$HOME/ResearchAgents-private}"
 PROGRAMS_ROOT="${PROGRAMS_ROOT:-$HOME/Programs}"
@@ -252,6 +273,8 @@ export API_DUMP_DIR
 # through `newgrp docker`.
 export HOST_GID
 HOST_GID="$(id -g "$USER")"
+export HOST_UID
+HOST_UID="$(id -u "$USER")"
 
 if ((USE_API)); then
     # API profiles get distinct Compose projects, and therefore distinct
@@ -292,9 +315,14 @@ if ((SHOW_CONFIG)); then
     exit 0
 fi
 
+LOCAL_SERVICE="codex"
+if ((USE_CLAUDE)); then
+    LOCAL_SERVICE="claude"
+fi
+
 if ((DO_BUILD || BUILD_ONLY)); then
-    # All services for an agent use the same image, so building codex is enough.
-    "${COMPOSE[@]}" build codex
+    # All backend services for an agent use the same image.
+    "${COMPOSE[@]}" build "$LOCAL_SERVICE"
 fi
 
 if ((BUILD_ONLY)); then
@@ -309,12 +337,12 @@ if ((RUN_SETUP)); then
         exit 2
     fi
 
-    "${COMPOSE[@]}" run --rm codex         bash /workspace/setup.sh
+    "${COMPOSE[@]}" run --rm "$LOCAL_SERVICE" bash /workspace/setup.sh
     exit $?
 fi
 
 if ((OPEN_SHELL)); then
-    "${COMPOSE[@]}" run --rm codex bash
+    "${COMPOSE[@]}" run --rm "$LOCAL_SERVICE" bash
     exit $?
 fi
 
@@ -356,7 +384,7 @@ if ((USE_API)); then
         "${AGENT_CODEX_ARGS[@]}" \
         -c "model_providers.openai-proxy={ name = 'OpenAI Proxy', base_url = 'http://127.0.0.1:60001/v1', wire_api = 'responses' }" \
         -c 'model_provider="openai-proxy"' \
-        "${CODEX_ARGS[@]}"
+        "${BACKEND_ARGS[@]}"
 
     codex_status=$?
 
@@ -406,7 +434,14 @@ if ((USE_API)); then
     exit "$accounting_status"
 fi
 
+if ((USE_CLAUDE)); then
+    "${COMPOSE[@]}" run --rm claude \
+        claude --dangerously-skip-permissions \
+        "${BACKEND_ARGS[@]}"
+    exit $?
+fi
+
 "${COMPOSE[@]}" run --rm codex \
     codex --dangerously-bypass-approvals-and-sandbox \
     "${AGENT_CODEX_ARGS[@]}" \
-    "${CODEX_ARGS[@]}"
+    "${BACKEND_ARGS[@]}"
