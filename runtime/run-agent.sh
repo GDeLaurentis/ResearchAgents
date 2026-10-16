@@ -149,7 +149,12 @@ if [ ! -d "$AGENT_DIR" ]; then
     exit 2
 fi
 
-for required in AGENTS.md env.sh image-setup.sh; do
+if [[ ! -f "$AGENT_DIR/scratch/AGENTS.md" ]]; then
+    echo "Agent '$AGENT' is missing: scratch/AGENTS.md" >&2
+    exit 1
+fi
+
+for required in env.sh image-setup.sh; do
     if [ ! -f "$AGENT_DIR/$required" ]; then
         echo "Agent '$AGENT' is missing: $required" >&2
         exit 1
