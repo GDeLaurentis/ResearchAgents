@@ -10,6 +10,7 @@ Options:
   --api                 Use the default API profile.
   --api-profile NAME    Use API profile NAME (implies --api).
   --claude              Use Claude Code instead of Codex.
+  --resume              Resume the most recent Codex session.
   --gpu                 Add the agent's compose.gpu.yaml configuration.
   --build               Rebuild the image before starting.
   --build-only          Build the image and exit.
@@ -26,6 +27,7 @@ Examples:
   ./runtime/run-agent.sh amplitudes --api-profile personal
   ./runtime/run-agent.sh amplitudes --api --gpu
   ./runtime/run-agent.sh regular-functions --claude
+  ./runtime/run-agent.sh hepstack --resume
 USAGE
 }
 
@@ -56,6 +58,7 @@ BUILD_ONLY=0
 RUN_SETUP=0
 OPEN_SHELL=0
 SHOW_CONFIG=0
+RESUME_LAST=0
 CLI_API_PROFILE=""
 BACKEND_ARGS=()
 
@@ -90,6 +93,10 @@ while (($#)); do
 
         --gpu)
             USE_GPU=1
+            ;;
+
+        --resume)
+            RESUME_LAST=1
             ;;
 
         --build)
@@ -133,6 +140,11 @@ done
 
 if ((USE_CLAUDE && USE_API)); then
     echo "--claude cannot be combined with --api or --api-profile." >&2
+    exit 2
+fi
+
+if ((USE_CLAUDE && RESUME_LAST)); then
+    echo "--resume is only supported for Codex." >&2
     exit 2
 fi
 
@@ -446,7 +458,15 @@ if ((USE_CLAUDE)); then
     exit $?
 fi
 
-"${COMPOSE[@]}" run --rm codex \
-    codex --dangerously-bypass-approvals-and-sandbox \
-    "${AGENT_CODEX_ARGS[@]}" \
-    "${BACKEND_ARGS[@]}"
+if ((RESUME_LAST)); then
+    "${COMPOSE[@]}" run --rm codex \
+        codex resume --last \
+        --dangerously-bypass-approvals-and-sandbox \
+        "${AGENT_CODEX_ARGS[@]}" \
+        "${BACKEND_ARGS[@]}"
+else
+    "${COMPOSE[@]}" run --rm codex \
+        codex --dangerously-bypass-approvals-and-sandbox \
+        "${AGENT_CODEX_ARGS[@]}" \
+        "${BACKEND_ARGS[@]}"
+fi
