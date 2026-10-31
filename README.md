@@ -29,3 +29,48 @@ Scientific source repositories default to `~/Programs`.
 Copy `agents/minimal`, rename it, and edit `AGENTS.md`, `.codex/config.toml`, `env.sh`, and `image-setup.sh`. Add `compose.yaml` or `setup.sh` only if needed.
 
 No changes to the shared runtime are normally required.
+
+## GPU containers and suspend/resume
+
+On Linux systems using Docker with cgroup v2, long-lived NVIDIA GPU containers may lose GPU access after suspend/resume and fail with:
+
+```text
+Failed to initialize NVML: Unknown Error
+```
+
+This was observed with Docker using the `systemd` cgroup driver. Switching Docker to `cgroupfs` fixed the issue: the same running ResearchAgents container retained GPU access across a laptop suspend/resume cycle.
+
+`/etc/docker/daemon.json`:
+
+```json
+{
+    "exec-opts": ["native.cgroupdriver=cgroupfs"],
+    "runtimes": {
+        "nvidia": {
+            "args": [],
+            "path": "nvidia-container-runtime"
+        }
+    }
+}
+```
+
+After changing the file:
+
+```bash
+sudo dockerd --validate --config-file=/etc/docker/daemon.json
+sudo systemctl restart docker
+docker info | grep -E 'Cgroup Driver|Cgroup Version'
+```
+
+Expected:
+
+```text
+Cgroup Driver: cgroupfs
+Cgroup Version: 2
+```
+
+GPU Compose files continue to use:
+
+```yaml
+gpus: all
+```
