@@ -4,6 +4,44 @@ A unified framework for domain-specific research agents.
 
 Each agent lives in `agents/<name>/`; Docker, Codex launch, authentication, API profiles, and accounting are handled by the shared runtime.
 
+## Private state and Codex accounts
+
+Private credentials and accounting state are kept outside the Git repository in
+`~/ResearchAgents-private` by default.
+
+On a new machine, initialise the private directory with:
+
+```bash
+./runtime/init-private.sh
+```
+
+API profiles can still be created with:
+
+```bash
+./runtime/init-private.sh PROFILE
+```
+
+ChatGPT/Codex logins are saved once globally and can then be reused by every agent:
+
+```bash
+./runtime/run-agent.sh --save-account cern
+./runtime/run-agent.sh --save-account personal
+```
+
+Use a saved account without changing the agent's session/history:
+
+```bash
+./runtime/run-agent.sh six-partons --account cern --gpu --resume
+./runtime/run-agent.sh six-partons --account personal --gpu --resume
+```
+
+Saved credentials live under `~/ResearchAgents-private/codex-accounts/<name>/`
+and must never be committed to Git. Only the selected account is exposed to a
+run using `--account NAME`.
+
+Do not run two `--account` sessions for the same agent simultaneously; they
+share that agent's Codex session state.
+
 ## Run
 
 ```bash
@@ -12,7 +50,8 @@ Each agent lives in `agents/<name>/`; Docker, Codex launch, authentication, API 
 ./runtime/run-agent.sh amplitudes
 ```
 
-Useful options: `--api`, `--api-profile NAME`, `--build-only`, `--setup`, `--shell`, `--gpu`.
+Useful options: `--account NAME`, `--save-account NAME`, `--resume`, `--api`,
+`--api-profile NAME`, `--build-only`, `--setup`, `--shell`, `--gpu`.
 
 API keys and accounting state live outside the repository under `~/ResearchAgents-private/api/<profile>/`. The default profile is set in `~/ResearchAgents-private/config.env`.
 
@@ -26,7 +65,10 @@ Scientific source repositories default to `~/Programs`.
 
 ## Adding an agent
 
-Copy `agents/minimal`, rename it, and edit `AGENTS.md`, `.codex/config.toml`, `env.sh`, and `image-setup.sh`. Add `compose.yaml` or `setup.sh` only if needed.
+Copy `agents/minimal`, rename it, and edit `scratch/AGENTS.md`,
+`.codex/config.toml`, `env.sh`, and `image-setup.sh`. Repository-local Codex
+skills belong under `scratch/.agents/skills/`. Add `compose.yaml` or `setup.sh`
+only if needed.
 
 No changes to the shared runtime are normally required.
 

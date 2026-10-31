@@ -4,11 +4,14 @@ set -euo pipefail
 usage() {
     cat <<'USAGE'
 Usage:
+  ./runtime/run-agent.sh --save-account NAME
   ./runtime/run-agent.sh <agent> [options] [backend arguments...]
 
 Options:
   --api                 Use the default API profile.
   --api-profile NAME    Use API profile NAME (implies --api).
+  --account NAME        Use saved ChatGPT/Codex account NAME.
+  --save-account NAME   Sign in once and save ChatGPT/Codex account NAME.
   --claude              Use Claude Code instead of Codex.
   --resume              Resume the most recent Codex session.
   --gpu                 Add the agent's compose.gpu.yaml configuration.
@@ -28,8 +31,26 @@ Examples:
   ./runtime/run-agent.sh amplitudes --api --gpu
   ./runtime/run-agent.sh regular-functions --claude
   ./runtime/run-agent.sh hepstack --resume
+  ./runtime/run-agent.sh --save-account personal
+  ./runtime/run-agent.sh six-partons --account cern --gpu --resume
 USAGE
 }
+
+# Saving a ChatGPT/Codex account is global rather than agent-specific.
+# Internally, use the lightweight "minimal" agent image only as a container
+# in which to execute `codex login`; the saved credential lives outside all
+# agent state under ResearchAgents-private.
+if [[ "${1:-}" == "--save-account" || "${1:-}" == --save-account=* ]]; then
+    LOGIN_AGENT="${RESEARCH_AGENTS_LOGIN_AGENT:-minimal}"
+
+    if [ ! -d "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)/agents/$LOGIN_AGENT" ]; then
+        echo "Login helper agent does not exist: $LOGIN_AGENT" >&2
+        echo "Set RESEARCH_AGENTS_LOGIN_AGENT to an existing agent if needed." >&2
+        exit 2
+    fi
+
+    exec "$0" "$LOGIN_AGENT" "$@"
+fi
 
 if (($# == 0)); then
     usage
@@ -60,6 +81,8 @@ OPEN_SHELL=0
 SHOW_CONFIG=0
 RESUME_LAST=0
 CLI_API_PROFILE=""
+CLI_CODEX_ACCOUNT=""
+SAVE_CODEX_ACCOUNT=""
 BACKEND_ARGS=()
 
 while (($#)); do
@@ -89,6 +112,40 @@ while (($#)); do
                 exit 2
             fi
             USE_API=1
+            ;;
+
+        --account)
+            if (($# < 2)); then
+                echo "--account requires an account name." >&2
+                exit 2
+            fi
+            CLI_CODEX_ACCOUNT="$2"
+            shift
+            ;;
+
+        --account=*)
+            CLI_CODEX_ACCOUNT="${1#*=}"
+            if [ -z "$CLI_CODEX_ACCOUNT" ]; then
+                echo "--account requires an account name." >&2
+                exit 2
+            fi
+            ;;
+
+        --save-account)
+            if (($# < 2)); then
+                echo "--save-account requires an account name." >&2
+                exit 2
+            fi
+            SAVE_CODEX_ACCOUNT="$2"
+            shift
+            ;;
+
+        --save-account=*)
+            SAVE_CODEX_ACCOUNT="${1#*=}"
+            if [ -z "$SAVE_CODEX_ACCOUNT" ]; then
+                echo "--save-account requires an account name." >&2
+                exit 2
+            fi
             ;;
 
         --gpu)
@@ -146,6 +203,28 @@ fi
 if ((USE_CLAUDE && RESUME_LAST)); then
     echo "--resume is only supported for Codex." >&2
     exit 2
+fi
+
+if [ -n "$CLI_CODEX_ACCOUNT" ] && ((USE_CLAUDE || USE_API)); then
+    echo "--account is only supported for ChatGPT-authenticated Codex." >&2
+    exit 2
+fi
+
+if [ -n "$CLI_CODEX_ACCOUNT" ] && ((RUN_SETUP || OPEN_SHELL || BUILD_ONLY || SHOW_CONFIG)); then
+    echo "--account is only meaningful when launching Codex." >&2
+    exit 2
+fi
+
+if [ -n "$SAVE_CODEX_ACCOUNT" ]; then
+    if [ -n "$CLI_CODEX_ACCOUNT" ]; then
+        echo "--save-account cannot be combined with --account." >&2
+        exit 2
+    fi
+
+    if ((USE_CLAUDE || USE_API || USE_GPU || RESUME_LAST || DO_BUILD || RUN_SETUP || OPEN_SHELL || BUILD_ONLY || SHOW_CONFIG)); then
+        echo "--save-account must be used as a standalone Codex login operation." >&2
+        exit 2
+    fi
 fi
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -214,11 +293,30 @@ if ((!USE_CLAUDE)); then
         -c "model=\"$CODEX_MODEL\""
         -c "model_reasoning_effort=\"$CODEX_REASONING_EFFORT\""
     )
+
+    if [ -n "$CLI_CODEX_ACCOUNT" ]; then
+        AGENT_CODEX_ARGS+=(-c 'cli_auth_credentials_store="file"')
+    fi
 fi
 
 PRIVATE_ROOT="${RESEARCH_AGENTS_PRIVATE_ROOT:-$HOME/ResearchAgents-private}"
 PROGRAMS_ROOT="${PROGRAMS_ROOT:-$HOME/Programs}"
 PRIVATE_CONFIG="$PRIVATE_ROOT/config.env"
+CODEX_ACCOUNTS_DIR="$PRIVATE_ROOT/codex-accounts"
+
+validate_private_name() {
+    local kind="$1"
+    local value="$2"
+
+    if [ -n "$value" ] &&
+       [[ ! "$value" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+        echo "Invalid $kind name: $value" >&2
+        exit 2
+    fi
+}
+
+validate_private_name "Codex account" "$CLI_CODEX_ACCOUNT"
+validate_private_name "Codex account" "$SAVE_CODEX_ACCOUNT"
 
 # Capture the environment override before loading the private default.
 ENV_API_PROFILE="${RESEARCH_AGENTS_API_PROFILE:-}"
@@ -236,10 +334,29 @@ else
     API_PROFILE="${DEFAULT_API_PROFILE:-}"
 fi
 
-if [ -n "$API_PROFILE" ] &&
-   [[ ! "$API_PROFILE" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
-    echo "Invalid API profile name: $API_PROFILE" >&2
-    exit 2
+validate_private_name "API profile" "$API_PROFILE"
+
+CODEX_ACCOUNT_DIR=""
+CODEX_RUN_ARGS=()
+CODEX_COMMAND=(codex)
+
+if [ -n "$CLI_CODEX_ACCOUNT" ]; then
+    CODEX_ACCOUNT_DIR="$CODEX_ACCOUNTS_DIR/$CLI_CODEX_ACCOUNT"
+
+    if [ ! -s "$CODEX_ACCOUNT_DIR/auth.json" ]; then
+        echo "Saved Codex account does not exist or is empty:" >&2
+        echo "  $CODEX_ACCOUNT_DIR/auth.json" >&2
+        echo >&2
+        echo "Create it once with:" >&2
+        echo "  ./runtime/run-agent.sh --save-account $CLI_CODEX_ACCOUNT" >&2
+        exit 2
+    fi
+
+    CODEX_RUN_ARGS=(
+        -v "$CODEX_ACCOUNT_DIR:/codex-account:rw"
+        -v "$REPO_ROOT/runtime/codex-account-run.sh:/runtime/codex-account-run.sh:ro"
+    )
+    CODEX_COMMAND=(/runtime/codex-account-run.sh codex)
 fi
 
 mkdir -p \
@@ -343,6 +460,40 @@ if ((DO_BUILD || BUILD_ONLY)); then
 fi
 
 if ((BUILD_ONLY)); then
+    exit 0
+fi
+
+if [ -n "$SAVE_CODEX_ACCOUNT" ]; then
+    ACCOUNT_DIR="$CODEX_ACCOUNTS_DIR/$SAVE_CODEX_ACCOUNT"
+
+    mkdir -p "$ACCOUNT_DIR"
+    chmod 700 "$PRIVATE_ROOT" "$CODEX_ACCOUNTS_DIR" "$ACCOUNT_DIR"
+
+    echo "Signing in to ChatGPT/Codex account '$SAVE_CODEX_ACCOUNT'..."
+    echo "This is a one-time device login; the saved credential will be reusable by all agents."
+    echo
+
+    "${COMPOSE[@]}" run --rm \
+        --user "$HOST_UID:$HOST_GID" \
+        -e CODEX_HOME=/codex-account \
+        -v "$ACCOUNT_DIR:/codex-account:rw" \
+        --entrypoint codex \
+        codex \
+        -c 'cli_auth_credentials_store="file"' \
+        login --device-auth
+
+    if [ ! -s "$ACCOUNT_DIR/auth.json" ]; then
+        echo "Codex login completed without producing auth.json." >&2
+        exit 1
+    fi
+
+    python3 -m json.tool "$ACCOUNT_DIR/auth.json" >/dev/null
+    chmod 600 "$ACCOUNT_DIR/auth.json"
+    [ ! -e "$ACCOUNT_DIR/auth.lock" ] || chmod 600 "$ACCOUNT_DIR/auth.lock"
+
+    echo
+    echo "Saved Codex account:"
+    echo "  $ACCOUNT_DIR"
     exit 0
 fi
 
@@ -459,14 +610,14 @@ if ((USE_CLAUDE)); then
 fi
 
 if ((RESUME_LAST)); then
-    "${COMPOSE[@]}" run --rm codex \
-        codex resume --last \
+    "${COMPOSE[@]}" run --rm "${CODEX_RUN_ARGS[@]}" codex \
+        "${CODEX_COMMAND[@]}" resume --last \
         --dangerously-bypass-approvals-and-sandbox \
         "${AGENT_CODEX_ARGS[@]}" \
         "${BACKEND_ARGS[@]}"
 else
-    "${COMPOSE[@]}" run --rm codex \
-        codex --dangerously-bypass-approvals-and-sandbox \
+    "${COMPOSE[@]}" run --rm "${CODEX_RUN_ARGS[@]}" codex \
+        "${CODEX_COMMAND[@]}" --dangerously-bypass-approvals-and-sandbox \
         "${AGENT_CODEX_ARGS[@]}" \
         "${BACKEND_ARGS[@]}"
 fi
