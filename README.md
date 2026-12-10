@@ -136,3 +136,29 @@ docker info | grep -E 'Cgroup Driver|Cgroup Version'
 ```
 
 The GPU Compose overlay continues to use `gpus: all`.
+
+## Security
+
+ResearchAgents is designed for autonomous agents running inside Docker containers.
+
+Codex and Claude are launched with their internal approval prompts and
+sandbox restrictions disabled. Security therefore relies primarily on
+Docker isolation, filesystem permissions, and carefully scoped mounts.
+
+In particular:
+
+- Mount host repositories read-only unless write access is explicitly required.
+- Do not mount sensitive host directories or the Docker socket.
+- Keep credentials outside the Git repository.
+- Review agent-generated changes before applying them to important projects.
+
+Docker containers are not a complete security boundary against malicious code.
+Use this framework only with an appropriate level of trust in the agents
+and their environment.
+
+## Licence
+
+Copyright (C) 2026 Giuseppe De Laurentis.
+
+ResearchAgents is licensed under the GNU General Public License v3.0
+or (at your option) any later version. See [LICENSE](LICENSE).

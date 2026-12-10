@@ -23,16 +23,15 @@ Options:
   -h, --help            Show this help.
 
 Examples:
-  ./runtime/run-agent.sh lean
-  ./runtime/run-agent.sh lean --api
-  ./runtime/run-agent.sh lean --api-profile CERN
-  ./runtime/run-agent.sh amplitudes --api
-  ./runtime/run-agent.sh amplitudes --api-profile personal
-  ./runtime/run-agent.sh amplitudes --api --gpu
-  ./runtime/run-agent.sh regular-functions --claude
-  ./runtime/run-agent.sh hepstack --resume
+  ./runtime/run-agent.sh minimal
+  ./runtime/run-agent.sh minimal --api
+  ./runtime/run-agent.sh minimal --api-profile work
+  ./runtime/run-agent.sh minimal --api --gpu
+  ./runtime/run-agent.sh minimal --claude
+  ./runtime/run-agent.sh minimal --resume
+  ./runtime/run-agent.sh minimal --setup
   ./runtime/run-agent.sh --save-account personal
-  ./runtime/run-agent.sh six-partons --account cern --gpu --resume
+  ./runtime/run-agent.sh minimal --account personal --gpu --resume
 USAGE
 }
 

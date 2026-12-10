@@ -32,7 +32,7 @@ services:
       PYTHONUNBUFFERED: "1"
 
 
-  # Claude Code service, authenticated through the CERN Claude account.
+  # Claude Code service, with persistent authentication.
   claude:
     image: research-agents-${RESEARCH_AGENT}
 
