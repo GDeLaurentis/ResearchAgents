@@ -12,17 +12,20 @@ __pycache__/
 .env
 .env.*
 
-# Agent working data.
-agents/*/scratch/**
+# Private agents: only minimal is public
+/agents/*
+!/agents/minimal/
 
-## Keep the standard workspace structure visible in Git.
-!agents/*/scratch/*/
-!agents/*/scratch/*/.gitkeep
+# Minimal agent: ignore working data, retain instructions and examples
+/agents/minimal/scratch/**
+!/agents/minimal/scratch/AGENTS.md
+!/agents/minimal/scratch/*/
+!/agents/minimal/scratch/*/.gitkeep
+!/agents/minimal/scratch/examples/**
+!/agents/minimal/scratch/.agents/skills/
+!/agents/minimal/scratch/.agents/skills/**
 
-## Curated examples are tracked.
-!agents/*/scratch/examples/**
-
-# Private/generated runtime state: defence in depth
+# Private/generated runtime state
 OPENAI_API_KEY
 **/ledger.json
 **/dumps/
@@ -30,7 +33,7 @@ OPENAI_API_KEY
 *.sqlite
 *.sqlite3
 
-# Lean build products if they ever appear in this repository tree
+# Lean build products
 .lake/
 *.olean
 *.ilean

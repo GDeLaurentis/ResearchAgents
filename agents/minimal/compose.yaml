@@ -1,0 +1,12 @@
+# Optional per-agent Compose overrides. The shared runtime provides the
+# Codex/Claude services and mounts the scratch workspace automatically.
+#
+# To expose a host repository read-only, for example, add this to each
+# relevant service's volumes:
+#   - ${PROGRAMS_ROOT}/example-repo:/repos/example-repo:ro
+# (Replace example-repo with a directory that actually exists.)
+
+services:
+  codex: {}
+  codex-api: {}
+  claude: {}
